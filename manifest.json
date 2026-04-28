@@ -1,0 +1,30 @@
+{
+    "id": "workday-progress",
+    "name": "Workday Progress",
+    "version": "0.1.0",
+    "author": "Cian Hughes",
+    "description": "A vertical bar showing progress through the work day.",
+    "repository": "local",
+    "entryPoints": {
+        "main": "WorkdayProgress.qml",
+        "settings": "Settings.qml"
+    },
+    "metadata": {
+        "defaultSettings": {
+            "startHour": 9,
+            "endHour": 17,
+            "startMinute": 0,
+            "endMinute": 0,
+            "barWidth": 64,
+            "borderThickness": 2,
+            "marginThickness": 4,
+            "innerMarginThickness": 4,
+            "outerMarginThickness": 2,
+            "marginTop": 38,
+            "marginBottom": 6,
+            "marginSide": 4,
+            "screenEdge": "right",
+            "screenIndex": 0
+        }
+    }
+}
