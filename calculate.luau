@@ -20,10 +20,16 @@ export type WorkdayStats = {
 local calculate = {}
 
 function calculate.getStats(): WorkdayStats
-  local startH = (noctalia.getConfig("start_hour") :: number?) or 9
-  local startM = (noctalia.getConfig("start_minute") :: number?) or 0
-  local endH = (noctalia.getConfig("end_hour") :: number?) or 17
-  local endM = (noctalia.getConfig("end_minute") :: number?) or 0
+  local rawStartH = (noctalia.getConfig("start_hour") :: number?) or 9
+  local rawStartM = (noctalia.getConfig("start_minute") :: number?) or 0
+  local rawEndH = (noctalia.getConfig("end_hour") :: number?) or 17
+  local rawEndM = (noctalia.getConfig("end_minute") :: number?) or 0
+
+  -- Sanitize inputs to valid clock boundaries
+  local startH = math.clamp(rawStartH, 0, 23)
+  local startM = math.clamp(rawStartM, 0, 59)
+  local endH = math.clamp(rawEndH, 0, 23)
+  local endM = math.clamp(rawEndM, 0, 59)
 
   local now = os.time()
   local d = os.date("*t", now)

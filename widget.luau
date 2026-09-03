@@ -1,126 +1,207 @@
+--!strict
 local calculate = require("./calculate.luau")
 
-local THEMES = {
-  ["Catppuccin-Latte"] = { primary = "#1e66f5", secondary = "#8839ef" },
-  ["Catppuccin-Frappe"] = { primary = "#8caaee", secondary = "#ca9ee6" },
-  ["Catppuccin-Macchiato"] = { primary = "#8aadf4", secondary = "#c6a0f6" },
-  ["Catppuccin-Mocha"] = { primary = "#89b4fa", secondary = "#cba6f7" },
-  ["Tokyo-Night"] = { primary = "#7aa2f7", secondary = "#bb9af7" },
-  ["Gruvbox-Dark"] = { primary = "#83a598", secondary = "#d3869b" },
-  ["Gruvbox-Light"] = { primary = "#076678", secondary = "#8f3f71" },
-  ["Nord"] = { primary = "#88c0d0", secondary = "#b48ead" },
-  ["Dracula"] = { primary = "#bd93f9", secondary = "#ff79c6" },
-  ["Solarized-Dark"] = { primary = "#268bd2", secondary = "#6c71c4" },
-  ["Solarized-Light"] = { primary = "#268bd2", secondary = "#6c71c4" },
-  ["Everforest-Dark"] = { primary = "#7fbbb3", secondary = "#d699b6" },
-  ["Everforest-Light"] = { primary = "#3a94c5", secondary = "#df69ba" },
-  ["Rosé-Pine"] = { primary = "#9ccfd8", secondary = "#c4a7e7" },
-  ["Rosé-Pine-Moon"] = { primary = "#9ccfd8", secondary = "#c4a7e7" },
-  ["Rosé-Pine-Dawn"] = { primary = "#56949f", secondary = "#907aa9" },
-}
+type ColorRgb = { r: number, g: number, b: number }
+type ThemePair = { good: ColorRgb, bad: ColorRgb }
 
-local function hexToRgb(hex: string): (number, number, number)
-  hex = hex:gsub("#", "")
-  return tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16)
+local function hexToRgb(hex: string): ColorRgb
+  local clean = hex:gsub("#", "")
+  return {
+    r = tonumber(clean:sub(1, 2), 16) or 0,
+    g = tonumber(clean:sub(3, 4), 16) or 0,
+    b = tonumber(clean:sub(5, 6), 16) or 0,
+  }
 end
 
-local function interpolateColor(color1: string, color2: string, factor: number): string
-  local r1, g1, b1 = hexToRgb(color1)
-  local r2, g2, b2 = hexToRgb(color2)
+local function normalizeKey(key: string): string
+  return key:lower():gsub("[^%a%d]", "")
+end
 
-  local r = math.round(r1 + (r2 - r1) * factor)
-  local g = math.round(g1 + (g2 - g1) * factor)
-  local b = math.round(b1 + (b2 - b1) * factor)
+-- Raw palette mapping each supported theme to canonical "good" (green) and "bad" (red) colors
+local RAW_THEMES: { [string]: { good: string, bad: string } } = {
+  ["tokyonight"] = { good = "#9ece6a", bad = "#f7768e" },
+  ["catppuccin"] = { good = "#a6e3a1", bad = "#f38ba8" },
+  ["catppuccinmocha"] = { good = "#a6e3a1", bad = "#f38ba8" },
+  ["catppuccinmacchiato"] = { good = "#a6da95", bad = "#ed8796" },
+  ["catppuccinfrappe"] = { good = "#a6d189", bad = "#e78284" },
+  ["catppuccinlatte"] = { good = "#40a02b", bad = "#d20f39" },
+  ["gruvbox"] = { good = "#b8bb26", bad = "#fb4934" },
+  ["gruvboxdark"] = { good = "#b8bb26", bad = "#fb4934" },
+  ["gruvboxlight"] = { good = "#79740e", bad = "#9d0006" },
+  ["nord"] = { good = "#a3be8c", bad = "#bf616a" },
+  ["dracula"] = { good = "#50fa7b", bad = "#ff5555" },
+  ["ayu"] = { good = "#aad94c", bad = "#ea6c73" },
+  ["eldritch"] = { good = "#37f499", bad = "#f16c75" },
+  ["kanagawa"] = { good = "#76946a", bad = "#c34043" },
+  ["noctalia"] = { good = "#9bfece", bad = "#fd4663" },
+  ["solarized"] = { good = "#859900", bad = "#dc322f" },
+  ["solarizeddark"] = { good = "#859900", bad = "#dc322f" },
+  ["solarizedlight"] = { good = "#859900", bad = "#dc322f" },
+  ["everforest"] = { good = "#a7c080", bad = "#e67e80" },
+  ["everforestdark"] = { good = "#a7c080", bad = "#e67e80" },
+  ["everforestlight"] = { good = "#8da101", bad = "#f85552" },
+  ["rosepine"] = { good = "#31748f", bad = "#eb6f92" },
+  ["rosepinemoon"] = { good = "#3e8fb0", bad = "#eb6f92" },
+  ["rosepinedawn"] = { good = "#286983", bad = "#b4637a" },
+}
 
+-- Pre-parsed RGB pairs for zero-overhead runtime interpolation
+local THEMES: { [string]: ThemePair } = {}
+for key, pair in pairs(RAW_THEMES) do
+  THEMES[key] = {
+    good = hexToRgb(pair.good),
+    bad = hexToRgb(pair.bad),
+  }
+end
+
+local DEFAULT_PAIR: ThemePair = THEMES["tokyonight"]
+
+local function interpolateColor(c1: ColorRgb, c2: ColorRgb, factor: number): string
+  local r = math.round(c1.r + (c2.r - c1.r) * factor)
+  local g = math.round(c1.g + (c2.g - c1.g) * factor)
+  local b = math.round(c1.b + (c2.b - c1.b) * factor)
   return string.format("#%02x%02x%02x", r, g, b)
 end
 
-local TEST_PROGRESS: number? = nil
+type LayoutGeometry = {
+  isVertical: boolean,
+  trackCross: number,
+  trackMain: number,
+  cornerRadius: number,
+}
 
-local function render()
-  local stats = calculate.getStats()
-  local percent = math.clamp(TEST_PROGRESS or (stats.percent / 100), 0, 1)
-
-  local outName = barWidget.outputName()
+local function computeLayout(isVertical: boolean, outName: string): LayoutGeometry
   local outputs = noctalia.outputs()
-  local outHeight = 1080
+  local outDimension = 1080
   for _, o in ipairs(outputs) do
     if o.name == outName then
-      outHeight = o.height
+      outDimension = if isVertical then o.height else o.width
       break
     end
   end
 
-  local thickness = noctalia.getSetting("bar.workday.thickness") or 64
-  local marginEnds = noctalia.getSetting("bar.workday.margin_ends") or 52
-  local barPadding = noctalia.getSetting("bar.workday.padding") or 4
-  local barRadius = noctalia.getSetting("bar.workday.radius") or 20
+  local thickness = (noctalia.getSetting("bar.workday.thickness") :: number?) or 64
+  local marginEnds = (noctalia.getSetting("bar.workday.margin_ends") :: number?) or 52
+  local barPadding = (noctalia.getSetting("bar.workday.padding") :: number?) or 4
+  local barRadius = (noctalia.getSetting("bar.workday.radius") :: number?) or 20
 
-  -- 4px uniform padding: trackWidth = 64 - 8 = 56
+  -- 4px uniform padding around track
   local pad = 4
-  local trackWidth = math.max(16, thickness - (pad * 2))
+  local trackCross = math.max(16, thickness - (pad * 2))
 
   -- Concentric corner radius: R_inner = R_outer - padding = 20 - 4 = 16
   local cornerRadius = math.max(2, barRadius - pad)
 
-  -- Deduct top bar reservation if present on screen
-  local topBarReserved = 0
-  local topBarEnabled = noctalia.getSetting("bar.default.enabled")
-  if topBarEnabled ~= false then
-    local pos = noctalia.getSetting("bar.default.position") or "top"
-    if pos == "top" then
-      local thick = noctalia.getSetting("bar.default.thickness") or 34
-      local edge = noctalia.getSetting("bar.default.margin_edge") or 4
-      topBarReserved = thick + edge
+  -- Check if an orthogonal bar (e.g. top bar for vertical workday bar) reserves space
+  local reservedSpace = 0
+  local defaultBarEnabled = noctalia.getSetting("bar.default.enabled")
+  if defaultBarEnabled ~= false then
+    local pos = (noctalia.getSetting("bar.default.position") :: string?) or "top"
+    if isVertical and pos == "top" then
+      local thick = (noctalia.getSetting("bar.default.thickness") :: number?) or 34
+      local edge = (noctalia.getSetting("bar.default.margin_edge") :: number?) or 4
+      reservedSpace = thick + edge
     end
   end
 
-  local availableHeight = math.max(16, outHeight - topBarReserved)
+  local availableDimension = math.max(16, outDimension - reservedSpace)
   -- 2px buffer to guarantee float rounding never exceeds centerSlot clip rect
-  local trackHeight = math.max(16, availableHeight - ((marginEnds + barPadding) * 2) - 2)
+  local trackMain = math.max(16, availableDimension - ((marginEnds + barPadding) * 2) - 2)
 
-  local fillHeight = math.round(trackHeight * percent)
-  local emptyHeight = trackHeight - fillHeight
+  return {
+    isVertical = isVertical,
+    trackCross = trackCross,
+    trackMain = trackMain,
+    cornerRadius = cornerRadius,
+  }
+end
 
-  -- Smoothly transition from the theme's primary color to its secondary color
-  local themeName = noctalia.getSetting("theme.builtin") or "Tokyo-Night"
-  local palette = THEMES[themeName] or THEMES["Tokyo-Night"]
-  local fillColor = interpolateColor(palette.primary, palette.secondary, percent)
+local function render()
+  local stats = calculate.getStats()
+  local percent = math.clamp(stats.percent / 100, 0, 1)
 
-  local children = {}
-  if percent >= 1.0 then
-    -- At >= 100%, root column itself acts as the filled bar with identical concentric corners
-    barWidget.render(ui.column({
-      width = trackWidth,
-      height = trackHeight,
-      fill = fillColor,
-      radius = cornerRadius,
-      gap = 0,
-    }))
-  else
-    if emptyHeight > 0 then
-      table.insert(children, ui.spacer({
-        width = trackWidth,
-        height = emptyHeight,
-      }))
-    end
+  local isVertical = barWidget.isVertical()
+  local outName = barWidget.outputName()
+  local layout = computeLayout(isVertical, outName)
 
-    if fillHeight > 0 then
-      table.insert(children, ui.box({
-        width = trackWidth,
-        height = fillHeight,
+  local fillSpan = math.round(layout.trackMain * percent)
+  local emptySpan = layout.trackMain - fillSpan
+
+  -- Look up theme pair (good green -> bad red)
+  local themeName = (noctalia.getSetting("theme.builtin") :: string?) or "Tokyo-Night"
+  local themePair = THEMES[normalizeKey(themeName)] or DEFAULT_PAIR
+  local fillColor = interpolateColor(themePair.good, themePair.bad, percent)
+
+  if isVertical then
+    -- Vertical bar: fills bottom-to-top
+    if percent >= 1.0 then
+      barWidget.render(ui.column({
+        width = layout.trackCross,
+        height = layout.trackMain,
         fill = fillColor,
-        radius = cornerRadius,
+        radius = layout.cornerRadius,
+        gap = 0,
       }))
-    end
+    else
+      local children = {}
+      if emptySpan > 0 then
+        table.insert(children, ui.spacer({
+          width = layout.trackCross,
+          height = emptySpan,
+        }))
+      end
+      if fillSpan > 0 then
+        table.insert(children, ui.box({
+          width = layout.trackCross,
+          height = fillSpan,
+          fill = fillColor,
+          radius = layout.cornerRadius,
+        }))
+      end
 
-    barWidget.render(ui.column({
-      width = trackWidth,
-      height = trackHeight,
-      fill = "surface_variant/0.3",
-      radius = cornerRadius,
-      gap = 0,
-    }, children))
+      barWidget.render(ui.column({
+        width = layout.trackCross,
+        height = layout.trackMain,
+        fill = "surface_variant/0.3",
+        radius = layout.cornerRadius,
+        gap = 0,
+      }, children))
+    end
+  else
+    -- Horizontal bar: fills left-to-right
+    if percent >= 1.0 then
+      barWidget.render(ui.row({
+        width = layout.trackMain,
+        height = layout.trackCross,
+        fill = fillColor,
+        radius = layout.cornerRadius,
+        gap = 0,
+      }))
+    else
+      local children = {}
+      if fillSpan > 0 then
+        table.insert(children, ui.box({
+          width = fillSpan,
+          height = layout.trackCross,
+          fill = fillColor,
+          radius = layout.cornerRadius,
+        }))
+      end
+      if emptySpan > 0 then
+        table.insert(children, ui.spacer({
+          width = emptySpan,
+          height = layout.trackCross,
+        }))
+      end
+
+      barWidget.render(ui.row({
+        width = layout.trackMain,
+        height = layout.trackCross,
+        fill = "surface_variant/0.3",
+        radius = layout.cornerRadius,
+        gap = 0,
+      }, children))
+    end
   end
 
   local tooltip = {
