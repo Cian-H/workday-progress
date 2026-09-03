@@ -62,6 +62,29 @@ function calculate.getStats(): WorkdayStats
   end
 
   local totalSec = math.max(1, endSec - startSec)
+  local formattedSchedule = string.format("%02d:%02d – %02d:%02d", startH, startM, endH, endM)
+
+  local workDays = (noctalia.getConfig("work_days") :: string?) or "weekdays"
+  local isWeekend = (d.wday == 1 or d.wday == 7) -- Sunday = 1, Saturday = 7
+  if workDays == "weekdays" and isWeekend then
+    local totalMinutes = math.floor(totalSec / 60)
+    return {
+      startHour = startH,
+      startMinute = startM,
+      endHour = endH,
+      endMinute = endM,
+      progress = 0.0,
+      percent = 0.0,
+      status = "not_started",
+      totalMinutes = totalMinutes,
+      elapsedMinutes = 0,
+      remainingMinutes = totalMinutes,
+      formattedSchedule = formattedSchedule,
+      formattedElapsed = "0h 00m",
+      formattedRemaining = string.format("%dh %02dm", math.floor(totalMinutes / 60), totalMinutes % 60),
+      statusText = noctalia.tr("status.weekend"),
+    }
+  end
   local progress = 0.0
   local status: "not_started" | "in_progress" | "completed" = "in_progress"
   local elapsedSec = 0
@@ -94,7 +117,6 @@ function calculate.getStats(): WorkdayStats
   local remainingH = math.floor(remainingMinutes / 60)
   local remainingM = remainingMinutes % 60
 
-  local formattedSchedule = string.format("%02d:%02d – %02d:%02d", startH, startM, endH, endM)
   local formattedElapsed = string.format("%dh %02dm", elapsedH, elapsedM)
   local formattedRemaining = string.format("%dh %02dm", remainingH, remainingM)
 

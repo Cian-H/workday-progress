@@ -70,26 +70,31 @@ type LayoutGeometry = {
   cornerRadius: number,
 }
 
-local function computeLayout(isVertical: boolean, outName: string): LayoutGeometry
+local function computeLayout(isVertical: boolean, outName: string?): LayoutGeometry
   local outputs = noctalia.outputs()
-  local outDimension = 1080
-  for _, o in ipairs(outputs) do
-    if o.name == outName then
-      outDimension = if isVertical then o.height else o.width
-      break
+  local outDimension = 900
+  if #outputs > 0 then
+    outDimension = if isVertical then outputs[1].height else outputs[1].width
+    if outName ~= nil then
+      for _, o in ipairs(outputs) do
+        if o.name == outName then
+          outDimension = if isVertical then o.height else o.width
+          break
+        end
+      end
     end
   end
 
   local thickness = (noctalia.getSetting("bar.workday.thickness") :: number?) or 64
-  local marginEnds = (noctalia.getSetting("bar.workday.margin_ends") :: number?) or 52
+  local marginEnds = (noctalia.getSetting("bar.workday.margin_ends") :: number?) or 4
   local barPadding = (noctalia.getSetting("bar.workday.padding") :: number?) or 4
   local barRadius = (noctalia.getSetting("bar.workday.radius") :: number?) or 20
 
-  -- 4px uniform padding around track
-  local pad = 4
+  local configuredPad = (noctalia.getConfig("track_padding") :: number?) or 4
+  local pad = math.clamp(configuredPad, 0, 16)
   local trackCross = math.max(16, thickness - (pad * 2))
 
-  -- Concentric corner radius: R_inner = R_outer - padding = 20 - 4 = 16
+  -- Concentric corner radius: R_inner = math.max(2, R_outer - padding)
   local cornerRadius = math.max(2, barRadius - pad)
 
   -- Check if an orthogonal bar (e.g. top bar for vertical workday bar) reserves space
@@ -120,21 +125,28 @@ local function render()
   local stats = calculate.getStats()
   local percent = math.clamp(stats.percent / 100, 0, 1)
 
+  local direction = (noctalia.getConfig("direction") :: string?) or "elapsed"
+  local displayPercent = if direction == "remaining" then (1.0 - percent) else percent
+
   local isVertical = barWidget.isVertical()
   local outName = barWidget.outputName()
   local layout = computeLayout(isVertical, outName)
 
-  local fillSpan = math.round(layout.trackMain * percent)
+  local fillSpan = math.round(layout.trackMain * displayPercent)
   local emptySpan = layout.trackMain - fillSpan
 
-  -- Look up theme pair (good green -> bad red)
-  local themeName = (noctalia.getSetting("theme.builtin") :: string?) or "Tokyo-Night"
-  local themePair = THEMES[normalizeKey(themeName)] or DEFAULT_PAIR
-  local fillColor = interpolateColor(themePair.good, themePair.bad, percent)
+  -- Look up theme pair (good green -> bad red) or use solid theme accent
+  local colorMode = (noctalia.getConfig("color_mode") :: string?) or "dynamic"
+  local fillColor = "primary"
+  if colorMode == "dynamic" then
+    local themeName = (noctalia.getSetting("theme.builtin") :: string?) or "Tokyo-Night"
+    local themePair = THEMES[normalizeKey(themeName)] or DEFAULT_PAIR
+    fillColor = interpolateColor(themePair.good, themePair.bad, percent)
+  end
 
   if isVertical then
     -- Vertical bar: fills bottom-to-top
-    if percent >= 1.0 then
+    if displayPercent >= 1.0 then
       barWidget.render(ui.column({
         width = layout.trackCross,
         height = layout.trackMain,
@@ -169,7 +181,7 @@ local function render()
     end
   else
     -- Horizontal bar: fills left-to-right
-    if percent >= 1.0 then
+    if displayPercent >= 1.0 then
       barWidget.render(ui.row({
         width = layout.trackMain,
         height = layout.trackCross,
